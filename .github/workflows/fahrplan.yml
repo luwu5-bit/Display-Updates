@@ -1,0 +1,43 @@
+# Erzeugt jede Woche den Fahrplan neu und legt ihn in den Branch "daten"
+name: Fahrplan
+
+on:
+  schedule:
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/**", ".github/workflows/fahrplan.yml"]
+
+permissions:
+  contents: write
+
+concurrency: fahrplan
+
+jobs:
+  fahrplan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fahrplan erzeugen
+        run: python3 tools/fahrplan.py "$RUNNER_TEMP/daten/v1"
+      - name: Veröffentlichen
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Branch ohne Verlauf, sonst wächst das Repo jede Woche
+          cd "$RUNNER_TEMP/daten"
+          git init -q -b daten
+          git add -A
+          git commit -q -m "Fahrplan vom $(date +%F)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" daten
+      - name: Lebenszeichen
+        # GitHub schaltet geplante Läufe ab, wenn sich 60 Tage nichts im Repo ändert
+        run: |
+          date +%F > fahrplan-stand.txt
+          git add fahrplan-stand.txt
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Fahrplan erneuert"
+          git pull -q --rebase
+          git push -q
